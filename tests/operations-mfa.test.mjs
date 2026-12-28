@@ -13,19 +13,23 @@ test('second-factor proof rejects missing, unenrolled, malformed and expired ass
   headers.set('x-lokd-verified-second-factor-at',timestamp);assert.equal(operationsMfaStatus(headers,now).fresh,false);
  }
 });
-test('live Operations mutations need request proof; demo rehearsal and read access do not confer it',()=>{
+test('Operations reads and mutations require a fresh factor and live grant',async()=>{
+ const {sqlite,db}=operationsDatabase(),saved=env.DB;env.DB=db;
+ try{
+ addOperator(sqlite,'ops',['operations_controller']);
  env.LOKD_ROLE_ACCESS_JSON=JSON.stringify({operations:['ops@example.test']});
  const request=(headers,method='POST')=>new Request('https://operations.lokd.co.za/api/specialist',{method,headers});
  const headers=proof();
  for(const stage of ['production','pilot','production']){
   env.LOKD_APP_STAGE=stage;
-  assert.equal(requireApiRole(request(headers),'operations').email,'ops@example.test');
+  assert.equal((await requireApiRole(request(headers),'operations')).email,'ops@example.test');
   const stale=new Headers(headers);stale.delete('x-lokd-verified-second-factor-at');
-  assert.throws(()=>requireApiRole(request(stale),'operations'),/second factor/);
-  assert.equal(requireApiRole(request(stale,'GET'),'operations').email,'ops@example.test');
+  await assert.rejects(()=>requireApiRole(request(stale),'operations'),/second factor/);
+  await assert.rejects(()=>requireApiRole(request(stale,'GET'),'operations'),/second factor/);
  }
  env.LOKD_APP_STAGE='demo';const demo=new Headers(headers);demo.delete('x-lokd-verified-second-factor-at');
- assert.throws(()=>requireApiRole(request(demo),'operations'),/second factor/);
+ await assert.rejects(()=>requireApiRole(request(demo),'operations'),/second factor/);
+ }finally{env.DB=saved;sqlite.close();}
 });
 test('security endpoint uses named operators and distinguishes enrollment from reverification',async()=>{
  const {sqlite,db}=operationsDatabase(),saved=env.DB;env.DB=db;

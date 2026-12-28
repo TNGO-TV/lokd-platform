@@ -20,7 +20,7 @@ async function actor(request: Request) {
   const assigned=principalHasRole(principalForEmail(email),scope);
   if(scope==='operations'||assigned) {
     if(!assigned)throw new PsiraError('This account is not assigned to that workspace.',403);
-    requireApiRole(request,scope);
+    await requireApiRole(request,scope,['compliance_reviewer']);
   } else if(!env.DB || !await hasLinkedOfficerSignup(env.DB,userId)) {
     throw new PsiraError('Link your officer application before requesting registration verification.',403);
   }

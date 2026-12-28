@@ -1,3 +1,6 @@
+import { operationsRequest, requireOperationsRole } from "./operations-access";
+import { SignupError } from "./signup-server";
+import type { OperatorRole } from "./operator-controls";
 import { operationsMfaRequired } from "./operations-mfa-policy";
 import { operationsMfaStatus } from "./operations-mfa";
 import { env } from "cloudflare:workers";
@@ -33,7 +36,7 @@ export function principalForEmail(email: string, displayName = email): AccessPri
     runtimeValue("LOKD_OWNER_ACCESS_JSON"));
 }
 
-export function requireApiRole(request: Request, allowed: AccessRole | AccessRole[]) {
+export async function requireApiRole(request: Request, allowed: AccessRole | AccessRole[], required?: OperatorRole[]) {
   const email = request.headers.get("x-lokd-verified-email");
   const roles = Array.isArray(allowed) ? allowed : [allowed];
   const hostname = requestHostname(new URL(request.url).hostname);
@@ -51,9 +54,18 @@ export function requireApiRole(request: Request, allowed: AccessRole | AccessRol
   if (!roles.some((role) => principalHasRole(principal, role))) {
     throw new AccessError("This account does not have access to that LOKD workspace.", 403);
   }
-  if (operationsMfaRequired() && roles.includes("operations") && principalHasRole(principal, "operations")
-    && !["GET", "HEAD", "OPTIONS"].includes(request.method) && !operationsMfaStatus(request.headers).fresh) {
-    throw new AccessError("Verify your Operations second factor at /ops/security before changing live records.", 403);
+  if (roles.includes("operations")) {
+    if (operationsMfaRequired() && !operationsMfaStatus(request.headers).fresh)
+      throw new AccessError("Verify your Operations second factor at /ops/security.", 403);
+    if (!env.DB) throw new AccessError("Operations storage unavailable.", 503);
+    try {
+      const operator = await operationsRequest(env.DB, request);
+      if (required) requireOperationsRole(operator, required);
+      return { ...principal, owner: operator.owner, roles: ["operations"] as AccessRole[] };
+    } catch (error) {
+      if (error instanceof SignupError) throw new AccessError(error.message,error.status);
+      throw error;
+    }
   }
   return principal;
 }

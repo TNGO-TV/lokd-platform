@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers';
 import {workspaceRoleForHost} from './public-site';
-import {operationsMfaStatus} from './operations-mfa';
+import {operationsRequest,requireOperationsRole} from './operations-access';
+import {SignupError} from './signup-server';
 
 export class OfficerAccessError extends Error {
  status:number;
@@ -11,17 +12,19 @@ export function requireOfficerJson(request:Request){
  const origin=request.headers.get('origin'),site=request.headers.get('sec-fetch-site');
  if(origin&&origin!==new URL(request.url).origin||site&&!['same-origin','none'].includes(site))throw new OfficerAccessError('Open this form in your LOKD workspace.',403);
 }
-function members(raw:unknown){try{const list=JSON.parse(typeof raw==='string'?raw:'[]');return Array.isArray(list)?list.filter((v):v is string=>typeof v==='string').map(v=>v.trim().toLowerCase()):[];}catch{return [];}}
-export function officerApiActor(request:Request,operations=false){
+export async function officerApiActor(request:Request,operations=false,review=false){
  const userId=request.headers.get('x-lokd-verified-user-id'),email=request.headers.get('x-lokd-verified-email');
  if(!userId||!email)throw new OfficerAccessError('Sign in to your account.',401);
  const role=workspaceRoleForHost(new URL(request.url).hostname);
  if(role&&role!==(operations?'operations':'officer'))throw new OfficerAccessError('Open the correct workspace.',403);
- const runtime=env as unknown as Record<string,unknown>,normal=email.toLowerCase();
- const owner=members(runtime.LOKD_OWNER_ACCESS_JSON).includes(normal);
- if(operations){
-  if(!owner&&!members(runtime.LOKD_OPERATIONS_ACCESS_JSON).includes(normal))throw new OfficerAccessError('Operations access required.',403);
-  if(!['GET','HEAD','OPTIONS'].includes(request.method)&&runtime.LOKD_OPERATIONS_MFA_REQUIRED!=='false'&&!operationsMfaStatus(request.headers).fresh)throw new OfficerAccessError('Verify your Operations second factor at /ops/security.',403);
+ if(!operations)return {userId,email,operations:false,owner:false};
+ if(!env.DB)throw new OfficerAccessError('Operations storage unavailable.',503);
+ try{
+  const actor=await operationsRequest(env.DB,request);
+  requireOperationsRole(actor,review?['compliance_reviewer']:['operations_controller','operations_owner']);
+  return actor;
+ }catch(error){
+  if(error instanceof SignupError)throw new OfficerAccessError(error.message,error.status);
+  throw error;
  }
- return {userId,email,operations,owner:operations&&owner};
 }

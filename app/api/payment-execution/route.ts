@@ -14,7 +14,7 @@ export async function POST(request:Request){
   if(!userId||!email)throw new SignupError('Sign in to your account.',401);
   const host=workspaceRoleForHost(new URL(request.url).hostname),principal=principalForEmail(email);
   if(host&&host!=='operations'||!principalHasRole(principal,'operations'))throw new SignupError('Operations access required.',403);
-  requireApiRole(request,'operations');
+  principal.owner=(await requireApiRole(request,'operations')).owner;
   if(!env.DB)throw new SignupError('Storage unavailable.',503);
   if(request.method==='GET')return reply(await readPaymentExecution(env.DB,{userId,email,operations:true,owner:principal.owner},request.headers,env as PaymentExecutionRuntime));
   const raw=await readFinanceText(request,6000);
