@@ -74,7 +74,12 @@ export async function runApplicantIdentity(runtime:OfficerIdentityRuntime,userId
    db.prepare('INSERT INTO officer_identity_captures(capture_reference,applicant_id,applicant_version,owner_user_id,object_key,consent_version,captured_at,expires_at) VALUES(?,?,?,?,?,?,?,?)').bind(reference,input.caseId,c.version,userId,objectKey,consentVersion,now,capture.expiresAt),
    db.prepare("INSERT INTO audit_events(id,actor_type,actor_id,event_type,entity_type,entity_id,detail,created_at) VALUES(?,'officer',?,'identity_consent_recorded','officer_application',?,?,?)").bind(crypto.randomUUID(),userId,input.caseId,consentVersion,now),
   ]);row={capture_reference:reference};}
-  catch(error){await runtime.BUCKET!.delete(objectKey);row=await db.prepare('SELECT capture_reference FROM officer_identity_captures WHERE applicant_id=? AND applicant_version=? AND owner_user_id=?').bind(input.caseId,c.version,userId).first<{capture_reference:string}>();if(!row)throw error;}
+  catch(error){
+   // The transaction may have committed. Never delete an uncertain or held object.
+   const persisted=await db.prepare('SELECT capture_reference,object_key FROM officer_identity_captures WHERE applicant_id=? AND applicant_version=? AND owner_user_id=?').bind(input.caseId,c.version,userId).first<{capture_reference:string;object_key:string}>();
+   if(!persisted||persisted.capture_reference!==reference||persisted.object_key!==objectKey)throw error;
+   row=persisted;
+  }
  }
  await startProductionIdentity(db,{userId,email:'',operations:false},{applicantId:input.caseId,applicantVersion:c.version,captureReference:row.capture_reference,consentVersion},provider);
  return identityNotification(runtime,userId,input.caseId);

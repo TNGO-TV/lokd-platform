@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Private owner capture and isolated SQLite restore. Never restores over production."""
+import tempfile
 import argparse,collections,hashlib,json,os,sqlite3,subprocess,urllib.request,urllib.error,time
 from pathlib import Path
 
@@ -59,7 +60,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):raise ValueError('Backup redirect refused')
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--url',required=True);ap.add_argument('--control',type=Path,required=True);ap.add_argument('--key',type=Path,required=True);ap.add_argument('--output',type=Path,required=True);args=ap.parse_args()
- os.umask(0o077);args.output.mkdir(mode=0o700);private=args.output/'isolated-restore';private.mkdir(mode=0o700)
+ os.umask(0o077);args.output.mkdir(mode=0o700)
+ with tempfile.TemporaryDirectory(prefix='capture-',dir=args.output) as scratch:
+  capture(args,Path(scratch))
+def capture(args,scratch):
+ private=scratch/'isolated-restore';private.mkdir(mode=0o700)
  cfg=json.loads(args.control.read_text());opener=urllib.request.build_opener(NoRedirect())
  def request(action,**fields):
   for attempt in range(3):
@@ -90,9 +95,11 @@ def main():
   if len({o['key'] for o in objects})!=len(objects):raise ValueError('Duplicate object inventory keys')
   return objects
  read('health');runtime=read('runtime')
- if sorted(runtime['values'])!=sorted(cfg['expected_runtime_keys']):raise ValueError('Incomplete runtime configuration coverage')
- save('runtime.json',runtime);print('Runtime configuration captured',flush=True)
- before=inventory();manifest=[];print('Inventory objects:',len(before),flush=True)
+ if set(runtime)!={'references','captured_at'} or not isinstance(runtime['references'],list) or sorted(runtime['references'])!=sorted(cfg['expected_runtime_keys']):raise ValueError('Incomplete runtime configuration coverage')
+ save('runtime.json',{'references':sorted(runtime['references'])});print('Runtime configuration captured',flush=True)
+ before=inventory()
+ snapshot=read('database');save('database.json',snapshot)
+ manifest=[];print('Inventory objects:',len(before),flush=True)
  for i,obj in enumerate(before):
   p=private/'objects'/f'{i:08d}.bin';p.parent.mkdir(exist_ok=True)
   with request('object',key=obj['key'],etag=obj['etag'],version=obj['version']) as r,p.open('xb') as f:
@@ -100,21 +107,20 @@ def main():
    for block in iter(lambda:r.read(1024*1024),b''):f.write(block)
   if p.stat().st_size!=obj['size']:raise ValueError('Object byte count mismatch')
   manifest.append({'metadata':obj,'file':str(p.relative_to(private)),'sha256':sha(p)})
- snapshot=read('database');save('database.json',snapshot);print('Database snapshot captured',flush=True)
  if before!=inventory():raise ValueError('Object inventory changed during capture; retry in a new destination')
  save('objects.json',manifest)
  refs={c[1][7:] for t in snapshot['tables'] for row in t['rows'] for c in row if c[0]=='text' and c[1].startswith('BUCKET:')}
  if refs-{o['key'] for o in before}:raise ValueError('Database references uncaptured objects')
  verification=restore(snapshot,private/'restored.sqlite')
- verification.update(objects=len(manifest),object_bytes=sum(o['metadata']['size'] for o in manifest),database_object_references=len(refs),runtime_keys=sorted(runtime['values']))
+ verification.update(objects=len(manifest),object_bytes=sum(o['metadata']['size'] for o in manifest),database_object_references=len(refs),runtime_keys=sorted(runtime['references']))
  # Independent encrypted archive extraction, then hash every captured/restored file.
  files={str(p.relative_to(private)):sha(p) for p in private.rglob('*') if p.is_file()}
  save('FILE-HASHES.json',files)
- archive=args.output/'LOKD-Production-Capture.tar.gpg';gh=args.output/'gpg';gh.mkdir(mode=0o700)
+ archive=args.output/'LOKD-Production-Capture.tar.gpg';gh=scratch/'gpg';gh.mkdir(mode=0o700)
  tar=subprocess.Popen(['tar','-cf','-','-C',str(private),'.'],stdout=subprocess.PIPE)
  result=subprocess.run(['gpg','--homedir',str(gh),'--batch','--no-symkey-cache','--pinentry-mode','loopback','--passphrase-file',str(args.key),'--symmetric','--cipher-algo','AES256','--output',str(archive)],stdin=tar.stdout,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE);tar.stdout.close()
  if tar.wait()!=0 or result.returncode:raise ValueError('Archive encryption failed')
- decrypted=args.output/'verified-extraction';decrypted.mkdir(mode=0o700)
+ decrypted=scratch/'verified-extraction';decrypted.mkdir(mode=0o700)
  dec=subprocess.Popen(['gpg','--homedir',str(gh),'--batch','--no-symkey-cache','--pinentry-mode','loopback','--passphrase-file',str(args.key),'--decrypt',str(archive)],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
  extracted=subprocess.run(['tar','-xf','-','-C',str(decrypted)],stdin=dec.stdout,stderr=subprocess.PIPE);dec.stdout.close()
  if extracted.returncode or dec.wait()!=0:raise ValueError('Archive extraction failed')

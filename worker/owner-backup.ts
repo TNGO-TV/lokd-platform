@@ -50,14 +50,9 @@ export async function ownerBackup(request: Request, env: BackupEnv): Promise<Res
     const input = JSON.parse(body) as { action?: string; cursor?: string; key?: string; etag?: string; version?: string };
     if (input.action === "health") return json({ok:true,expires_at:expiresAt,read_only:true});
     if (input.action === "runtime") {
-      const values: Record<string,unknown> = {}, bindings: string[] = [];
-      const allowed = new Set(["LOKD_APP_STAGE","LOKD_LIVE_SHIFT_SCAN","LOKD_OPERATIONS_MFA_REQUIRED","LOKD_ROLE_ACCESS_JSON","LOKD_OPERATIONS_ACCESS_JSON","VERIFYNOW_API_KEY"]);
-      for (const [key,value] of Object.entries(env)) {
-        if (!allowed.has(key)) { if (value && typeof value === "object") bindings.push(key); continue; }
-        if (value === null || ["string","number","boolean"].includes(typeof value)) values[key]=value;
-        else bindings.push(key);
-      }
-      return json({values,bindings,captured_at:new Date().toISOString()});
+      const keys = ["LOKD_APP_STAGE","LOKD_LIVE_SHIFT_SCAN","LOKD_OPERATIONS_MFA_REQUIRED","LOKD_ROLE_ACCESS_JSON","LOKD_OPERATIONS_ACCESS_JSON","VERIFYNOW_API_KEY"];
+      const references = keys.filter(key => Object.hasOwn(env, key)).sort();
+      return json({references,captured_at:new Date().toISOString()});
     }
     if (input.action === "database") {
       const db = env.DB.withSession("first-primary");
@@ -85,13 +80,27 @@ export async function ownerBackup(request: Request, env: BackupEnv): Promise<Res
         if (last.length >= 4 || new TextEncoder().encode(last.join(" UNION ALL ")+sql).length > 60000) chunks.push([sql]); else last.push(sql);
       }
       const byteLimit = Math.floor(4194304/chunks.length);
+      // Refuse oversized groups before issuing any payload query. Repeat the
+      // bounds in the snapshot transaction in case data changed after preflight.
+      const estimates = await db.batch(chunks.map(parts => {
+        const union = parts.join(" UNION ALL ") || "SELECT '' AS encoded WHERE 0";
+        return db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(length(CAST(encoded AS BLOB))),0) AS bytes FROM (${union})`);
+      }));
+      let estimatedRows = 0;
+      if (estimates.length !== chunks.length) return json({error:"Incomplete snapshot estimates"},503);
+      for (const estimate of estimates) {
+        const row = estimate.results[0] as {n:number;bytes:number};
+        if (!estimate.success || !row || !Number.isSafeInteger(row.n) || !Number.isSafeInteger(row.bytes)) return json({error:"Snapshot estimate failed"},503);
+        estimatedRows += row.n;
+        if (estimatedRows > 20000 || row.bytes > byteLimit) return json({error:"Snapshot exceeds bounded export limit; provider export required"},422);
+      }
       const statements = chunks.map(parts => {
         const union = parts.join(" UNION ALL ") || "SELECT 0 AS table_id, '' AS encoded WHERE 0";
         return db.prepare(`WITH cells AS (${union}), stats AS (SELECT COUNT(*) AS n, COALESCE(SUM(length(CAST(encoded AS BLOB))),0) AS bytes FROM cells) SELECT n, bytes, CASE WHEN bytes <= ${byteLimit} AND n <= 20000 THEN (SELECT json_group_array(json_array(table_id,json(encoded))) FROM cells) ELSE NULL END AS payload FROM stats`);
       });
       statements.push(db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name"));
       const results = await db.batch(statements);
-      if (results.some(r => !r.success)) return json({error:"Snapshot query failed"},503);
+      if (results.length !== statements.length || results.some(r => !r.success)) return json({error:"Snapshot query failed"},503);
       if (JSON.stringify(before) !== JSON.stringify(results[results.length-1].results)) return json({error:"Schema changed; retry snapshot"},409);
       const output = definitions.map(t => ({...t,rows:[] as unknown[][]}));
       let rowCount = 0;
@@ -100,6 +109,7 @@ export async function ownerBackup(request: Request, env: BackupEnv): Promise<Res
         rowCount += data.n;
         if (data.payload === null || rowCount > 20000) return json({error:"Snapshot exceeds bounded export limit; provider export required"},422);
         const rows = JSON.parse(data.payload) as Array<[number,unknown[][]]>;
+        if (rows.length !== data.n) return json({error:"Incomplete snapshot rows"},503);
         for (const [index,groups] of rows) output[index].rows.push(groups.flat());
       }
       return json({format:"sqlite-typed-cells-v2",captured_at:new Date().toISOString(),schema:before.filter(s => !s.name.toLowerCase().startsWith("_cf_") && !s.tbl_name.toLowerCase().startsWith("_cf_")),excluded_provider_internal:before.filter(s => s.name.toLowerCase().startsWith("_cf_")).map(s=>s.name),tables:output});
