@@ -104,7 +104,7 @@ function response(payload: unknown, status = 200) {
 
 export async function GET(request:Request){
  try{
-  officerApiActor(request,true);
+  await officerApiActor(request,true);
   const db=getDb();
   const result=await db.prepare(`SELECT a.id,a.pathway,a.full_name AS fullName,a.mobile_normalized AS mobile,
    a.email_normalized AS email,a.city,a.province,a.psira_status AS psiraStatus,a.psira_number AS psiraNumber,
@@ -124,7 +124,7 @@ export async function GET(request:Request){
 }
 export async function PATCH(request:Request){
  try{
-  requireOfficerJson(request);const actor=officerApiActor(request,true),db=getDb();
+  requireOfficerJson(request);const actor=await officerApiActor(request,true),db=getDb();
   let input;try{input=JSON.parse(await readRequestText(request,4000));}catch{throw new ApplicationError('Submit a valid application action.');}
   if(!input||typeof input!=='object'||Array.isArray(input))throw new ApplicationError('Choose an application.');
   const id=cleanText(input.id,'Application reference',8,100);

@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
   try {
-    const actor = quoteActor(request, env);
+    const actor = await quoteActor(request, env);
     if (actor.operations) throw new SignupError('Open your client account to download its service records.', 403);
     if (!env.DB) throw new SignupError('Service record storage is unavailable.', 503);
     const shift = new URL(request.url).searchParams.get('shift');

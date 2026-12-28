@@ -8,7 +8,7 @@ const reply=(d:unknown,status=200)=>Response.json(d,{status,headers:{'cache-cont
 const fail=(e:unknown)=>e instanceof SignupError||e instanceof RequestBodyError || e instanceof OfficerAccessError?reply({error:e.message},e.status):reply({error:'Presence is unavailable; locations cannot be confirmed.'},503);
 export async function GET(){try{if(!env.DB)throw new SignupError('Presence storage unavailable.',503);return reply(await publicPresence(env.DB));}catch(e){return fail(e);}}
 export async function POST(request:Request){try{
- requireOfficerJson(request);const {userId}=officerApiActor(request);
+ requireOfficerJson(request);const {userId}=await officerApiActor(request);
  if(!env.DB)throw new SignupError('Storage unavailable.',503);
  const raw=await readRequestText(request,1500);let body;try{body=JSON.parse(raw);}catch{throw new SignupError('Invalid request.');}
  if(!body||typeof body!=='object'||Array.isArray(body))throw new SignupError('Invalid request.');
