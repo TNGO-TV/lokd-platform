@@ -1,7 +1,7 @@
 import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({
-  out: "./drizzle",
+  out: "./.sites-runtime/model-proposals",
   schema: "./db/schema.ts",
   dialect: "sqlite",
 });
