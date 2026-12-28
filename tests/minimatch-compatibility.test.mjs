@@ -33,7 +33,7 @@ test('scoped patched minimatch consumers preserve lint path and component matchi
  ];
  for(const consumer of consumers){
   const from=createRequire(require.resolve(consumer));
-  const matcher=from('minimatch');assert.equal(from('minimatch/package.json').version,'11.0.3',consumer);
+  const matcher=from('minimatch');assert.equal(from('minimatch/package.json').version,'11.0.10',consumer);
   for(const [input,pattern,options,expected] of cases){
    assert.equal(matcher.minimatch(input,pattern,options),expected,consumer+' '+input+' '+pattern);
    assert.equal(new matcher.Minimatch(pattern,options).match(input),expected,consumer+' class '+pattern);
