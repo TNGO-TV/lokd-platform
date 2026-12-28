@@ -1,3 +1,4 @@
+import {addOperator} from './fixtures/operations-db.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -203,6 +204,7 @@ test("only signed-in Operations can own and close a client enquiry, including sa
   env.LOKD_APP_STAGE = "production";
   env.LOKD_ROLE_ACCESS_JSON = JSON.stringify({ owners: ["owner@lokd.example"] });
   delete env.LOKD_OWNER_ACCESS_JSON;
+  addOperator(database,'fixture-owner',['operations_owner'],1000000,'owner@lokd.example');
   const enquiries = await import("../app/api/enquiries/route.ts");
   const submitted = await enquiries.POST(publicRequest({ ...validEnquiry, email: "second@example.test" }));
   const { reference } = await submitted.json();
@@ -418,6 +420,7 @@ test('invalid booking intents never create an enquiry or an internal price',asyn
 
 test('only authenticated Operations receives the saved internal draft price',async()=>{
  const database=migratedDatabase(),db=new D1Adapter(database),enquiries=await import('../app/api/enquiries/route.ts');
+ addOperator(database,'fixture-owner',['operations_owner'],1000000,'owner@lokd.example');
  env.DB=db;env.LOKD_ROLE_ACCESS_JSON=JSON.stringify({owners:['owner@lokd.example']});
  try{
   const saved=await enquiries.submitClientEnquiry(publicRequest(bookingInput({booking:{coverType:'flex',startDate:'2030-01-07',shift:'day',officers:2,term:'calendar_month',endDate:'2030-01-13',durationWeeks:0,rosterPattern:'daily'}})),db);assert.equal(saved.status,202);

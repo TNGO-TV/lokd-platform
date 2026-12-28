@@ -14,7 +14,16 @@ function fixture(){
  const sql=new DatabaseSync(':memory:');
  const tables=['booking_collection_requests','booking_settlement_reviews','payment_destination_reviews','partner_destination_reviews','employee_payment_instructions','partner_payment_instructions'];
  for(const table of tables){sql.exec(`CREATE TABLE ${table}(id TEXT,reference TEXT,mode TEXT)`);for(const mode of ['test','live'])sql.prepare(`INSERT INTO ${table} VALUES(?,?,?)`).run(mode+'-record',mode+'-record',mode);}
- const db={prepare(query){assert.match(query,/^SELECT mode FROM /);return {bind(value){return {first:async()=>sql.prepare(query).get(value)??null};}};}};
+ const authority=operationsDatabase();
+ try {
+  for(const name of ['operator_accounts','operator_role_assignments'])
+   sql.exec(authority.sqlite.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?").get(name).sql);
+ }finally{authority.sqlite.close();}
+ addOperator(sql,actor.userId,['operations_owner'],1000000,actor.email);
+ const db={prepare(query){
+  assert.match(query,/^SELECT (?:mode FROM |id, approval_limit_cents FROM operator_accounts|role FROM operator_role_assignments)/);
+  return {bind(value){return {first:async()=>sql.prepare(query).get(value)??null,all:async()=>({results:sql.prepare(query).all(value)})};}};
+ }};
  return {sql,db,tables};
 }
 test('production finance policy rejects non-live preparation before provider work',async()=>{

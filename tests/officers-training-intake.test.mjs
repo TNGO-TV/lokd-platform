@@ -1,3 +1,4 @@
+import {addOperator} from './fixtures/operations-db.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -109,6 +110,8 @@ test('training queue and notification retries require Operations access and fres
  const x=fixture();env.DB=x.db;env.LOKD_OWNER_ACCESS_JSON=JSON.stringify(['owner@example.test']);
  const owner=(method,body)=>new Request('https://operations.lokd.co.za/api/training',{method,headers:{origin:'https://operations.lokd.co.za','content-type':'application/json','x-lokd-verified-user-id':'owner','x-lokd-verified-email':'owner@example.test','x-lokd-verified-mfa-enrolled':'true','x-lokd-verified-second-factor-at':new Date().toISOString()},body:body?JSON.stringify(body):undefined});
  try{const saved=await(await training.submitTrainingBooking(request('training',booking()),x.db)).json();assert.equal((await training.GET(new Request('https://lokd.co.za/api/training'))).status,401);
+ assert.equal((await training.GET(owner('GET'))).status,403);
+ addOperator(x.sql,'owner',['operations_owner'],1000000,'owner@example.test');
  const queue=await training.GET(owner('GET'));assert.equal(queue.status,200);assert.equal((await queue.json()).bookings[0].id,saved.reference);
  const stale=owner('PATCH',{id:saved.reference,action:'retry_emails'});stale.headers.delete('x-lokd-verified-second-factor-at');assert.equal((await training.PATCH(stale)).status,403);
  assert.equal((await training.PATCH(owner('PATCH',{id:saved.reference,action:'retry_emails'}))).status,200);
