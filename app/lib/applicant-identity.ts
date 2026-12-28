@@ -1,3 +1,4 @@
+import {recordIdentityIntent,commitIdentityEvidence} from './identity-object-intents';
 import {SignupError} from './signup-server';
 import {enqueueOfficerEmail,deliverOfficerEmail,type OfficerEmailRuntime} from './officer-email';
 import {createVerifyNowProductionProvider, type PrivateIdentityCapture} from './verifynow-production';
@@ -42,8 +43,9 @@ export function officerIdentityProvider(runtime:OfficerIdentityRuntime,transport
   evidence:{async put(caseId,bytes,digest){
    const reference='identity_evidence_'+crypto.randomUUID();
    const objectKey='officer-identity/evidence/'+reference;
+   await recordIdentityIntent(db,'evidence',reference);
    await bucket.put(objectKey,bytes,{httpMetadata:{contentType:'application/json'},customMetadata:{caseId,digest}});
-   await db.prepare('INSERT INTO officer_identity_evidence(reference,case_id,object_key,sha256,recorded_at) VALUES(?,?,?,?,?)').bind(reference,caseId,objectKey,digest,new Date().toISOString()).run();
+   await commitIdentityEvidence(db,reference,caseId,objectKey,digest);
    return reference;
   }},
  });
@@ -69,6 +71,7 @@ export async function runApplicantIdentity(runtime:OfficerIdentityRuntime,userId
   const reference='identity_capture_'+crypto.randomUUID(),now=new Date().toISOString();
   const objectKey='officer-identity/captures/'+reference;
   const capture:PrivateIdentityCapture={environment:'production',applicantId:input.caseId,applicantVersion:c.version,ownerUserId:userId,captureReference:reference,consentVersion,idNumber,capturedAt:now,expiresAt:new Date(Date.now()+Number(runtime.VERIFYNOW_IDENTITY_VALIDITY_DAYS)*86400000).toISOString(),consentEvidenceReference:'identity_consent_'+reference};
+  await recordIdentityIntent(db,'capture',reference);
   await runtime.BUCKET!.put(objectKey,JSON.stringify(capture),{httpMetadata:{contentType:'application/json'}});
   try{await db.batch([
    db.prepare('INSERT INTO officer_identity_captures(capture_reference,applicant_id,applicant_version,owner_user_id,object_key,consent_version,captured_at,expires_at) VALUES(?,?,?,?,?,?,?,?)').bind(reference,input.caseId,c.version,userId,objectKey,consentVersion,now,capture.expiresAt),

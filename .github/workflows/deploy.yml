@@ -38,6 +38,7 @@ jobs:
       - name: Check reviewed source and recovery before install
         env:
           GH_TOKEN: ${{ github.token }}
+          RECOVERY_RECEIPT: ${{ vars.LOKD_RECOVERY_RECEIPT }}
           APPROVAL: ${{ vars.LOKD_RELEASE_APPROVAL }}
           VALIDATION_RUN: ${{ github.event.workflow_run.id }}
         run: |
@@ -61,6 +62,7 @@ jobs:
       - name: Check reviewed source and recovery before migration
         env:
           GH_TOKEN: ${{ github.token }}
+          RECOVERY_RECEIPT: ${{ vars.LOKD_RECOVERY_RECEIPT }}
           APPROVAL: ${{ vars.LOKD_RELEASE_APPROVAL }}
           VALIDATION_RUN: ${{ github.event.workflow_run.id }}
         run: |
@@ -75,6 +77,7 @@ jobs:
       - name: Check reviewed source and recovery before publish
         env:
           GH_TOKEN: ${{ github.token }}
+          RECOVERY_RECEIPT: ${{ vars.LOKD_RECOVERY_RECEIPT }}
           APPROVAL: ${{ vars.LOKD_RELEASE_APPROVAL }}
           VALIDATION_RUN: ${{ github.event.workflow_run.id }}
         run: |

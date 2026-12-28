@@ -48,9 +48,16 @@ export async function operateZoneLocation(db: D1Database, actor: SigningActor, i
 export async function readDispatchLocations(db: D1Database): Promise<ZoneMapPoint[]> { return (await db.prepare(projection + live + ' ORDER BY p.captured_at DESC LIMIT 500').all<ZoneMapPoint>()).results; }
 export async function readClientRoute(db: D1Database, actor: SigningActor, shiftId: string) {
   if (actor.operations) throw new SignupError('Open your Client Zone.', 403);
-  const shift = await db.prepare(`SELECT s.officer_id AS officerId,os.latitude_e6/1000000.0 AS latitude,os.longitude_e6/1000000.0 AS longitude,b.site_name AS name FROM shifts s JOIN bookings b ON b.id=s.booking_id JOIN production_entity_links l ON l.kind='client' AND l.entity_id=b.client_id JOIN roster_assignments a ON a.shift_id=s.id AND a.status='confirmed' AND a.active_key=a.roster_slot_id JOIN roster_slots r ON r.id=a.roster_slot_id JOIN operational_sites os ON os.id=r.site_id WHERE s.id=? AND l.owner_user_id=? AND s.environment='production' AND s.integrity_state='production_verified' AND b.environment='production'`).bind(shiftId, actor.userId).first<{ officerId: string; latitude: number; longitude: number; name: string }>();
-  if (!shift) throw new SignupError('Your assigned shift was not found.', 404);
-  const points = (await db.prepare(projection + live + " AND c.mode='en_route' AND c.shift_id=? AND o.id=? LIMIT 1").bind(shiftId, shift.officerId).all<ZoneMapPoint>()).results;
-  return { points, site: { latitude: shift.latitude, longitude: shift.longitude, name: shift.name }, checkedAt: new Date().toISOString() };
+  // Resolve entitlement, assignment and live consent in a single database snapshot.
+  const row = await db.prepare(`WITH assigned AS (
+    SELECT s.officer_id AS officerId,os.latitude_e6/1000000.0 AS latitude,os.longitude_e6/1000000.0 AS longitude,b.site_name AS name FROM shifts s JOIN bookings b ON b.id=s.booking_id JOIN production_entity_links l ON l.kind='client' AND l.entity_id=b.client_id JOIN roster_assignments a ON a.shift_id=s.id AND a.status='confirmed' AND a.active_key=a.roster_slot_id JOIN roster_slots r ON r.id=a.roster_slot_id JOIN operational_sites os ON os.id=r.site_id WHERE s.id=? AND s.status='confirmed' AND l.owner_user_id=? AND s.environment='production' AND s.integrity_state='production_verified' AND b.environment='production'
+  ), visible AS (
+    ${projection}${live} AND c.mode='en_route' AND c.shift_id=?
+  ) SELECT assigned.latitude AS siteLatitude,assigned.longitude AS siteLongitude,
+    assigned.name AS siteName,visible.* FROM assigned LEFT JOIN visible ON visible.id=assigned.officerId LIMIT 1`)
+    .bind(shiftId,actor.userId,shiftId).first<{siteLatitude:number;siteLongitude:number;siteName:string} & Partial<ZoneMapPoint>>();
+  if (!row) throw new SignupError('Your assigned shift was not found.', 404);
+  const { siteLatitude,siteLongitude,siteName,...point } = row;
+  return { points:point.id ? [point as ZoneMapPoint] : [], site: { latitude:siteLatitude, longitude:siteLongitude, name:siteName }, checkedAt:new Date().toISOString() };
 }
 export async function purgeExpiredZoneLocations(db: D1Database) { await db.prepare("DELETE FROM officer_dispatch_locations WHERE julianday(expires_at)<=julianday('now') OR julianday(captured_at)<julianday('now','-2 minutes')").run(); }
