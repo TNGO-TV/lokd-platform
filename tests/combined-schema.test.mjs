@@ -22,11 +22,14 @@ test('canonical SQLite replay and isolated D1 preserve every application definit
     assert.ok(expected.some(row=>row.type==='trigger'));
     const statements=['table','index','view','trigger'].flatMap(type=>expected.filter(row=>row.type===type).map(row=>row.sql));
     const script = `
+      import {exerciseDelegation,exerciseRetention} from './tests/fixtures/qualification.mjs';
       import {checkSchemaReadiness} from './app/lib/schema-readiness';
       const ddl=${JSON.stringify(statements)};
       export default {async fetch(request,env) {
         const url=new URL(request.url);
         const index=Number(url.searchParams.get('index'));
+        if(url.pathname==='/delegation')return Response.json(await exerciseDelegation(env.DB));
+        if(url.pathname==='/retention')return Response.json(await exerciseRetention(env.DB));
         if(url.pathname==='/ready')return Response.json(await checkSchemaReadiness(env.DB));
         if(url.pathname==='/apply')return Response.json((await env.DB.batch(ddl.slice(index,index+16).map(s=>env.DB.prepare(s)))).map(r=>r.success));
         if(url.pathname==='/inventory')return Response.json((await env.DB.prepare(${JSON.stringify(inventory+' LIMIT 16 OFFSET ?')}).bind(index).all()).results);
@@ -49,6 +52,9 @@ test('canonical SQLite replay and isolated D1 preserve every application definit
     assert.equal((await invoke('ready',0)).schemaComplete,true);
 
     assert.deepEqual(checkAdditive(sqlite,'CREATE TABLE qualification_extra(id INTEGER PRIMARY KEY)'),schema);
+    assert.equal(await invoke('delegation',0),'verified');
+    assert.equal(await invoke('retention',0),'verified');
+    console.log('Isolated D1 delegation and retention verified');
     console.log(JSON.stringify({migrations:files.length,sqlSha256:hash.digest('hex'),definitions:expected.length}));
   } finally {
     sqlite.close();

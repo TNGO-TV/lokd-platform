@@ -110,7 +110,18 @@ def capture(args,scratch):
  if before!=inventory():raise ValueError('Object inventory changed during capture; retry in a new destination')
  save('objects.json',manifest)
  refs={c[1][7:] for t in snapshot['tables'] for row in t['rows'] for c in row if c[0]=='text' and c[1].startswith('BUCKET:')}
- if refs-{o['key'] for o in before}:raise ValueError('Database references uncaptured objects')
+ expected=sorted(s['name'] for s in snapshot['schema'] if s['type']=='table' and (s['name']=='sqlite_sequence' or not s['name'].startswith('sqlite_')))
+ if snapshot.get('format')!='sqlite-typed-cells-v2' or expected!=sorted(t['name'] for t in snapshot['tables']):raise ValueError('Incomplete table coverage')
+ hashes={item['metadata']['key']:item['sha256'] for item in manifest}
+ for table in snapshot['tables']:
+  if table['name'] not in ('officer_identity_captures','officer_identity_evidence'):continue
+  names=([table['rowid']] if table['rowid'] else [])+[c['name'] for c in table['columns']]
+  for row in table['rows']:
+   key=cell(row[names.index('object_key')])
+   if not key or key not in hashes:raise ValueError('Database references uncaptured objects')
+   refs.add(key)
+   if table['name']=='officer_identity_evidence' and cell(row[names.index('sha256')])!=hashes[key]:raise ValueError('Evidence digest mismatch')
+ if refs-hashes.keys():raise ValueError('Database references uncaptured objects')
  verification=restore(snapshot,private/'restored.sqlite')
  verification.update(objects=len(manifest),object_bytes=sum(o['metadata']['size'] for o in manifest),database_object_references=len(refs),runtime_keys=sorted(runtime['references']))
  # Independent encrypted archive extraction, then hash every captured/restored file.
