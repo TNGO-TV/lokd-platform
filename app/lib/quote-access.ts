@@ -1,19 +1,12 @@
 import { SignupError } from './signup-server';
-import { operationsMfaStatus } from './operations-mfa';
+import { operationsRequest, requireOperationsRole } from './operations-access';
 import { workspaceRoleForHost } from './public-site';
 import type { SigningActor } from './production-signing';
 
-type AccessRuntime = { LOKD_OPERATIONS_ACCESS_JSON?: string; LOKD_OWNER_ACCESS_JSON?: string };
-
-function listed(raw: string | undefined, email: string) {
-  try {
-    const values: unknown = JSON.parse(raw ?? '[]');
-    return Array.isArray(values) && values.some(value => typeof value === 'string' && value.trim().toLowerCase() === email);
-  } catch { return false; }
-}
+type AccessRuntime = { DB?: D1Database };
 
 // The Worker strips incoming identity headers and sets these after verifying the sign-in.
-export function quoteActor(request: Request, runtime: AccessRuntime): SigningActor {
+export async function quoteActor(request: Request, runtime: AccessRuntime): Promise<SigningActor> {
   const userId = request.headers.get('x-lokd-verified-user-id');
   const email = request.headers.get('x-lokd-verified-email')?.trim().toLowerCase();
   if (!userId || !email) throw new SignupError('Sign in to your account.', 401);
@@ -21,12 +14,13 @@ export function quoteActor(request: Request, runtime: AccessRuntime): SigningAct
   const operations = url.searchParams.get('scope') === 'operations';
   const host = workspaceRoleForHost(url.hostname);
   if (host && host !== (operations ? 'operations' : 'client')) throw new SignupError('Open the correct workspace.', 403);
-  const owner = operations && listed(runtime.LOKD_OWNER_ACCESS_JSON, email);
-  if (operations && !owner && !listed(runtime.LOKD_OPERATIONS_ACCESS_JSON, email)) throw new SignupError('Operations access required.', 403);
-  if (operations && !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !operationsMfaStatus(request.headers).fresh) {
-    throw new SignupError('Verify your second factor in Operations security before changing records.', 403);
+  if (operations) {
+    if (!runtime.DB) throw new SignupError('Operations storage unavailable.', 503);
+    const actor = await operationsRequest(runtime.DB, request);
+    requireOperationsRole(actor, ['operations_controller', 'operations_owner']);
+    return actor;
   }
-  return { userId, email, operations, owner };
+  return { userId, email, operations:false, owner:false };
 }
 
 export function requireClientJson(request: Request) {

@@ -47,6 +47,9 @@ test("the migrated schema passes current object checks without asserting provide
     assert.equal(body.payrollMode, "shadow_settlement_locked");
     assert.equal(body.readinessScope, "current_schema_objects_and_evidence_binding");
     assert.equal(body.infrastructureReady, true);
+    assert.equal(body.identityConfigured, false);
+    assert.equal(body.authenticatedAccess, 'unavailable');
+    assert.equal(body.financeReadiness, 'not_assessed');
     assert.equal(body.providerConnectivity, "not_assessed");
     assert.equal(body.operationalAcceptance, "not_assessed");
     assert.equal("softwareIntegrationReady" in body, false);

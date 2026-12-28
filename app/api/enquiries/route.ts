@@ -2,10 +2,9 @@ import {workspaceCommandReceipt} from '../../lib/workspace-command-receipt';
 import {readRequestText, RequestBodyError} from '../../lib/request-body';
 import { env } from "cloudflare:workers";
 import { agreementHash } from "../../lib/agreement-acceptance";
-import { operationsMfaStatus } from "../../lib/operations-mfa";
 import { deliverEnquiryEmails } from "../../lib/signup-enquiry-delivery";
-import { operationsEmailAllowed } from "../../lib/signup-access";
-import { workspaceRoleForHost } from "../../lib/public-site";
+import { operationsRequest, requireOperationsRole } from "../../lib/operations-access";
+import { SignupError } from "../../lib/signup-server";
 import { BookingRequestError, publicBooking, validateBookingStart } from "../../lib/public-booking";
 import type { OperationalRuntime } from "../../lib/operational-provider";
 
@@ -58,7 +57,7 @@ function reply(payload: unknown, status = 200) {
 }
 
 function failure(cause: unknown) {
-  const error = cause instanceof EnquiryError || cause instanceof RequestBodyError || cause instanceof BookingRequestError
+  const error = cause instanceof SignupError || cause instanceof EnquiryError || cause instanceof RequestBodyError || cause instanceof BookingRequestError
     ? cause : new EnquiryError("We could not complete that enquiry request.", 500);
   if (cause instanceof Error && cause.message.includes('public_enquiry_rate_limited')) return reply({error:'Too many enquiries. Please wait an hour before sending another request.'},429);
   return reply({ error: error.message }, error.status);
@@ -69,15 +68,10 @@ function requireSameOriginJson(request: Request) {
   const origin=request.headers.get('origin'),site=request.headers.get('sec-fetch-site');
   if (origin !== new URL(request.url).origin || site && !['same-origin','none'].includes(site)) throw new EnquiryError('Open this form on the LOKD website and try again.',403);
 }
-function requireSignedInOperations(request: Request) {
-  const userId=request.headers.get('x-lokd-verified-user-id'),email=request.headers.get('x-lokd-verified-email');
-  if (!userId || !email) throw new EnquiryError('Sign in to Operations to continue.',401);
-  const runtime=env as unknown as Record<string,string|undefined>;
-  const hostRole=workspaceRoleForHost(new URL(request.url).hostname);
-  if (hostRole && hostRole !== 'operations') throw new EnquiryError('Open the Operations workspace to continue.',403);
-  if (!operationsEmailAllowed(email,runtime)) throw new EnquiryError('Operations access is required.',403);
-  if (!operationsMfaStatus(request.headers).fresh) throw new EnquiryError('Verify your Operations second factor at /ops/security.',403);
-  return {userId,email};
+async function requireSignedInOperations(request: Request) {
+  const actor = await operationsRequest(getDb(), request);
+  requireOperationsRole(actor, ['operations_controller','operations_owner']);
+  return actor;
 }
 function scheduleDetails(input:Record<string,unknown>) {
   // Existing integrations can submit an initial brief; website submissions include the full schedule.
@@ -206,7 +200,7 @@ export async function POST(request:Request){return submitClientEnquiry(request);
 
 export async function GET(request: Request) {
   try {
-    requireSignedInOperations(request);
+    await requireSignedInOperations(request);
     const selectedId = new URL(request.url).searchParams.get("id");
     const enquiryId = selectedId === null ? null : clean(selectedId, "Enquiry reference", 5, 80);
     const query = getDb().prepare(`SELECT id, organisation_name AS organisationName,
@@ -231,7 +225,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     requireSameOriginJson(request);
-    const actor = requireSignedInOperations(request);
+    const actor = await requireSignedInOperations(request);
     const raw = await readRequestText(request, 4_000);
     let input: Record<string, unknown>;
     try { input = JSON.parse(raw) as Record<string, unknown>; }

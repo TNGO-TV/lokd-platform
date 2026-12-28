@@ -22,7 +22,7 @@ async function actor(request:Request){
  const host=workspaceRoleForHost(url.hostname);
  if(host&&host!==(operations?'operations':'officer'))throw new SignupError('Open the correct workspace.',403);
 
- if(operations){if(!env.DB)throw new SignupError('Storage unavailable.',503);const op=await operationsRequest(env.DB,request);if(request.method!=='GET')requireOperationsRole(op,['compliance_reviewer']);return op;}
+ if(operations){if(!env.DB)throw new SignupError('Storage unavailable.',503);const op=await operationsRequest(env.DB,request);requireOperationsRole(op,['compliance_reviewer']);return op;}
  return {userId,email,operations,owner:false};
 }
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'}});

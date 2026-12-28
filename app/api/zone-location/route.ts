@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { officerApiActor, OfficerAccessError } from '../../lib/officer-api-access';
-import { operationsRequest, requireOperationsJson } from '../../lib/operations-access';
+import { operationsRequest, requireOperationsRole, requireOperationsJson } from '../../lib/operations-access';
 import { quoteActor } from '../../lib/quote-access';
 import { SignupError } from '../../lib/signup-server';
 import { RequestBodyError, readRequestText } from '../../lib/request-body';
@@ -12,14 +12,14 @@ function failure(error: unknown) { if (error instanceof SignupError || error ins
 export async function GET(request: Request) { try {
   if (!env.DB) throw new SignupError('Location storage is unavailable.', 503);
   const q = new URL(request.url).searchParams, scope = q.get('scope');
-  if (scope === 'operations') { await operationsRequest(env.DB, request); return reply({ points: await readDispatchLocations(env.DB), checkedAt: new Date().toISOString() }); }
-  if (scope === 'client') return reply(await readClientRoute(env.DB, quoteActor(request, env), q.get('shiftId') ?? ''));
+  if (scope === 'operations') { requireOperationsRole(await operationsRequest(env.DB, request), ['operations_controller', 'operations_owner']); return reply({ points: await readDispatchLocations(env.DB), checkedAt: new Date().toISOString() }); }
+  if (scope === 'client') return reply(await readClientRoute(env.DB, await quoteActor(request, env), q.get('shiftId') ?? ''));
   if (scope && scope !== 'officer') throw new SignupError('Open your Zone.', 403);
-  return reply({ consent: await ownLocationConsent(env.DB, officerApiActor(request)) });
+  return reply({ consent: await ownLocationConsent(env.DB, await officerApiActor(request)) });
 } catch (error) { return failure(error); } }
 export async function POST(request: Request) { try {
   requireOperationsJson(request);
-  const actor = officerApiActor(request); if (!env.DB) throw new SignupError('Location storage is unavailable.', 503);
+  const actor = await officerApiActor(request); if (!env.DB) throw new SignupError('Location storage is unavailable.', 503);
   let input: unknown; try { input = JSON.parse(await readRequestText(request, 3000)); } catch (error) { if (error instanceof RequestBodyError) throw error; throw new SignupError('Enter a valid sharing request.'); }
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new SignupError('Enter a valid sharing request.');
   const command = input as Record<string, unknown>, result = await operateZoneLocation(env.DB, actor, command);

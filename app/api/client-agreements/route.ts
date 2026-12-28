@@ -9,14 +9,14 @@ const headers={'cache-control':'private, no-store','referrer-policy':'no-referre
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers});
 const failure=(error:unknown)=>error instanceof SignupError||error instanceof RequestBodyError?reply({error:error.message},error.status):reply({error:'Your agreement could not be updated. Refresh and try again.'},409);
 export async function GET(request:Request){try{
- const actor=quoteActor(request,env);if(actor.operations)throw new SignupError('Open your client account.',403);
+ const actor=await quoteActor(request,env);if(actor.operations)throw new SignupError('Open your client account.',403);
  if(!env.DB)throw new SignupError('Agreement storage is unavailable.',503);
  const id=new URL(request.url).searchParams.get('receipt');
  if(id)return new Response(await clientAgreementCopy(env.DB,actor,id),{headers:{...headers,'content-type':'text/html; charset=utf-8','content-disposition':'inline','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
  return reply(await readClientAgreements(env.DB,actor,new URL(request.url).searchParams.get('agreement')??undefined));
 }catch(error){return failure(error);}}
 export async function POST(request:Request){try{
- requireClientJson(request);const actor=quoteActor(request,env);if(actor.operations)throw new SignupError('Open your client account.',403);
+ requireClientJson(request);const actor=await quoteActor(request,env);if(actor.operations)throw new SignupError('Open your client account.',403);
  if(!env.DB)throw new SignupError('Agreement storage is unavailable.',503);
  let input;try{input=JSON.parse(await readRequestText(request,5000));}catch(error){if(error instanceof RequestBodyError)throw error;throw new SignupError('Enter a valid agreement request.');}
  if(!input||typeof input!=='object'||Array.isArray(input))throw new SignupError('Enter a valid agreement request.');

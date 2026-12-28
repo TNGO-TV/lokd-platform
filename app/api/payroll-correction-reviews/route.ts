@@ -11,7 +11,7 @@ export async function POST(request:Request){try{
  if(request.method!=='GET')requireSameOriginJson(request);
  const userId=request.headers.get('x-lokd-verified-user-id'),email=request.headers.get('x-lokd-verified-email');if(!userId||!email)throw new SignupError('Sign in to your account.',401);
  const url=new URL(request.url),host=workspaceRoleForHost(url.hostname),principal=principalForEmail(email);
- if(host&&host!=='operations'||!principalHasRole(principal,'operations'))throw new SignupError('Operations access required.',403);requireApiRole(request,'operations');
+ if(host&&host!=='operations'||!principalHasRole(principal,'operations'))throw new SignupError('Operations access required.',403);principal.owner=(await requireApiRole(request,'operations')).owner;
  if(!env.DB)throw new SignupError('Storage unavailable.',503);
  const actor={userId,email,operations:true,owner:principal.owner};
  if(request.method==='GET')return Response.json(await readPayrollCorrectionReviews(env.DB,actor,request.headers,url.searchParams.get('itemId'),Number(url.searchParams.get('after')??0),Number(url.searchParams.get('pageSize')??25)),{headers});

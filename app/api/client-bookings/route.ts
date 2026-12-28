@@ -16,7 +16,7 @@ function failure(error: unknown) {
 }
 export async function GET(request: Request) {
   try {
-    const actor = quoteActor(request, env);
+    const actor = await quoteActor(request, env);
     if (!env.DB) throw new SignupError('Client account storage is unavailable.', 503);
     return reply(actor.operations ? await readOperationsClientRequests(env.DB, actor) : await readClientWorkspace(env.DB, actor));
   } catch (error) { return failure(error); }
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     requireClientJson(request);
-    const actor = quoteActor(request, env);
+    const actor = await quoteActor(request, env);
     if (!env.DB) throw new SignupError('Client account storage is unavailable.', 503);
     let input: unknown;
     try { input = JSON.parse(await readRequestText(request, 14000)); } catch (error) { if (error instanceof RequestBodyError) throw error; throw new SignupError('Enter a valid request.'); }

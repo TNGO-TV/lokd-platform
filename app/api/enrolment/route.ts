@@ -13,12 +13,12 @@ async function ownApplication(userId:string,id:unknown){
  return source;
 }
 export async function GET(request:Request){try{
- const a=officerApiActor(request),source=await ownApplication(a.userId,new URL(request.url).searchParams.get('caseId'));
+ const a=await officerApiActor(request),source=await ownApplication(a.userId,new URL(request.url).searchParams.get('caseId'));
  const enrolment=await env.DB!.prepare("SELECT id,'requested' AS status,created_at AS createdAt FROM officer_work_notifications WHERE source_id=? AND user_id=? AND id=? AND kind='enrolment_request'").bind(source.source_id,a.userId,'enrolment:'+source.source_id+':'+source.version+':'+a.userId).first();
  return reply({caseId:source.source_id,caseVersion:source.version,enrolment});
 }catch(error){return fail(error);}}
 export async function POST(request:Request){try{
- requireOfficerJson(request);const a=officerApiActor(request);let input;try{input=JSON.parse(await readRequestText(request,2000));}catch{throw new SignupError('Submit a valid enrolment request.');}
+ requireOfficerJson(request);const a=await officerApiActor(request);let input;try{input=JSON.parse(await readRequestText(request,2000));}catch{throw new SignupError('Submit a valid enrolment request.');}
  if(!input||input.action!=='request_enrolment'||input.consent!==true)throw new SignupError('Confirm you would like LOKD to contact you about enrolment.');
  const source=await ownApplication(a.userId,input.caseId);
  if(source.version!==input.caseVersion)throw new SignupError('Your application changed. Refresh and try again.',409);
