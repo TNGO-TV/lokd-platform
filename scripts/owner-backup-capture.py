@@ -116,7 +116,7 @@ def capture(args,scratch):
  # Independent encrypted archive extraction, then hash every captured/restored file.
  files={str(p.relative_to(private)):sha(p) for p in private.rglob('*') if p.is_file()}
  save('FILE-HASHES.json',files)
- archive=args.output/'LOKD-Production-Capture.tar.gpg';gh=scratch/'gpg';gh.mkdir(mode=0o700)
+ archive=scratch/'LOKD-Production-Capture.tar.gpg';gh=scratch/'gpg';gh.mkdir(mode=0o700)
  tar=subprocess.Popen(['tar','-cf','-','-C',str(private),'.'],stdout=subprocess.PIPE)
  result=subprocess.run(['gpg','--homedir',str(gh),'--batch','--no-symkey-cache','--pinentry-mode','loopback','--passphrase-file',str(args.key),'--symmetric','--cipher-algo','AES256','--output',str(archive)],stdin=tar.stdout,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE);tar.stdout.close()
  if tar.wait()!=0 or result.returncode:raise ValueError('Archive encryption failed')
@@ -126,7 +126,11 @@ def capture(args,scratch):
  if extracted.returncode or dec.wait()!=0:raise ValueError('Archive extraction failed')
  if any(sha(decrypted/f)!=digest for f,digest in files.items()):raise ValueError('Decrypted archive file hash mismatch')
  verification.update(archive_sha256=sha(archive),archive_bytes=archive.stat().st_size,decrypted_files_match=True,application_data_restore_verified=True,full_production_recovery_complete=False,remaining=['External identity/payment/verification recovery records','Independent off-host copy','Backup window revocation and release receipts'])
- (args.output/'VERIFICATION.json').write_text(json.dumps(verification,indent=2)+'\n');print(json.dumps(verification))
+ receipt=scratch/'VERIFICATION.json'
+ receipt.write_text(json.dumps(verification,indent=2)+'\n')
+ archive.replace(args.output/archive.name)
+ receipt.replace(args.output/receipt.name)
+ print(json.dumps(verification))
 if __name__=='__main__':
  try:main()
  except Exception as e:print('Backup failed: '+type(e).__name__+'; no completion receipt written.');raise SystemExit(1)
