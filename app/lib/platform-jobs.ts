@@ -167,29 +167,26 @@ export async function runPlatformMaintenance(db: D1Database, options: Maintenanc
   }
 }
 
-// Deadlines come from persisted intake and expiry policies; callers cannot supply
-// a clock or shorten retention. Linked business records require manual review.
+// Review dates are not disposal authority. Include held and linked records
+// in the backlog. Never log subject identifiers or free-text fields.
 export async function runDataRetention(db: D1Database) {
-  const result = await db.batch([
-    db.prepare(`DELETE FROM client_enquiries WHERE id IN (
-      SELECT id FROM client_enquiries e WHERE julianday(retention_review_at) <= julianday('now')
-      AND NOT EXISTS (SELECT 1 FROM signup_cases c WHERE c.source_id=e.id)
-      AND NOT EXISTS (SELECT 1 FROM operational_delivery_jobs j WHERE j.source_id=e.id AND j.state='dispatching')
-      ORDER BY retention_review_at LIMIT 100)`),
+  const [backlog, receipts, presence] = await db.batch([
+    db.prepare(`SELECT
+      (SELECT count(*) FROM client_enquiries WHERE julianday(retention_review_at)<=julianday('now')) AS enquiriesDue,
+      (SELECT count(*) FROM officer_applications WHERE julianday(retention_review_at)<=julianday('now')) AS applicationsDue`),
     db.prepare(`DELETE FROM api_idempotency_keys WHERE id IN (
       SELECT id FROM api_idempotency_keys WHERE julianday(expires_at) <= julianday('now')
       ORDER BY expires_at LIMIT 500)`),
     db.prepare(`DELETE FROM public_officer_presence WHERE id IN (
       SELECT id FROM public_officer_presence WHERE julianday(expires_at) <= julianday('now')
       ORDER BY expires_at LIMIT 500)`),
-    db.prepare(`DELETE FROM officer_application_receipts WHERE application_id IN (
-      SELECT a.id FROM officer_applications a WHERE julianday(a.retention_review_at) <= julianday('now')
-      AND NOT EXISTS (SELECT 1 FROM signup_cases c WHERE c.source_id=a.id)
-      AND EXISTS (SELECT 1 FROM officer_application_receipts r WHERE r.application_id=a.id)
-      ORDER BY a.retention_review_at LIMIT 100)`),
   ]);
-  const removed = result.map(r => Number(r.meta.changes ?? 0));
-  console.info(JSON.stringify({ event: 'data_retention_completed', enquiries: removed[0],
-    requestReceipts: removed[1], presenceSessions: removed[2], applicationReceipts: removed[3] }));
-  return { enquiries: removed[0], requestReceipts: removed[1], presenceSessions: removed[2], applicationReceipts: removed[3] };
+  const counts = backlog.results[0] as { enquiriesDue:number; applicationsDue:number };
+  if (!Number.isSafeInteger(counts?.enquiriesDue) || !Number.isSafeInteger(counts?.applicationsDue))
+    throw new Error('Retention review counts unavailable');
+  const result = { enquiries:0, applicationReceipts:0, enquiriesDue:counts.enquiriesDue,
+    applicationsDue:counts.applicationsDue, requestReceipts:Number(receipts.meta.changes),
+    presenceSessions:Number(presence.meta.changes) };
+  console.info(JSON.stringify({ event:'data_retention_completed', ...result }));
+  return result;
 }
