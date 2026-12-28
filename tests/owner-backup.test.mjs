@@ -68,3 +68,28 @@ test('object version changes are rejected and runtime is private',async()=>{
  const response=await ownerBackup(req({action:'runtime'}),env);assert.match(response.headers.get('cache-control'),/no-store/);
  assert.deepEqual((await response.json()).references,['VERIFYNOW_API_KEY']);
 });
+
+test('bounded synthetic encrypted recovery reconciles raw evidence and refuses skew',async()=>{
+ const start=performance.now();
+ const db=new DatabaseSync(':memory:');
+ try {
+  const digest=createHash('sha256').update('synthetic-object').digest('hex');
+  db.exec("CREATE TABLE officer_identity_evidence(object_key TEXT,sha256 TEXT);");
+  db.prepare('INSERT INTO officer_identity_evidence VALUES(?,?)').run('synthetic/key',digest);
+  db.exec(`CREATE TABLE q_private(org TEXT,id TEXT,generation TEXT,owner TEXT,purpose TEXT,revision INTEGER,
+    held INTEGER NOT NULL,review INTEGER NOT NULL,body TEXT,state TEXT,PRIMARY KEY(org,id));
+    INSERT INTO q_private VALUES('A','x','v1','owner','evidence',2,0,10,'synthetic','live')`);
+  for(let i=1;i<=254;i++)db.exec('CREATE TABLE fixture_'+i+'(v BLOB); INSERT INTO fixture_'+i+' VALUES(X\'00FF\')');
+  const read=()=>ownerBackup(req({action:'database'}),{...config(),DB:adapter(db)});
+  const snapshot=await (await read()).json();
+  assert.equal(snapshot.tables?.length,256);
+  db.exec('INSERT INTO fixture_1 VALUES(zeroblob(2200000))');
+  assert.equal((await read()).status,422);
+  db.exec('CREATE TABLE extra(v)');
+  assert.equal((await read()).status,422);
+  const {spawnSync}=await import('node:child_process');
+  const result=spawnSync('python3',['-B','tests/qualified-recovery.py'],{input:JSON.stringify(snapshot),encoding:'utf8',timeout:60000});
+  assert.equal(result.status,0,result.stderr);
+  console.log('Encrypted synthetic restore',Math.round(performance.now()-start),'ms',result.stdout.trim().split('\n').slice(-2).join(' '));
+ } finally { db.close(); }
+});
