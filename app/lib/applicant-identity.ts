@@ -1,3 +1,4 @@
+import {recordIdentityIntent,commitIdentityEvidence} from './identity-object-intents';
 import {SignupError} from './signup-server';
 import {enqueueOfficerEmail,deliverOfficerEmail,type OfficerEmailRuntime} from './officer-email';
 import {createVerifyNowProductionProvider, type PrivateIdentityCapture} from './verifynow-production';
@@ -42,8 +43,9 @@ export function officerIdentityProvider(runtime:OfficerIdentityRuntime,transport
   evidence:{async put(caseId,bytes,digest){
    const reference='identity_evidence_'+crypto.randomUUID();
    const objectKey='officer-identity/evidence/'+reference;
+   await recordIdentityIntent(db,'evidence',reference);
    await bucket.put(objectKey,bytes,{httpMetadata:{contentType:'application/json'},customMetadata:{caseId,digest}});
-   await db.prepare('INSERT INTO officer_identity_evidence(reference,case_id,object_key,sha256,recorded_at) VALUES(?,?,?,?,?)').bind(reference,caseId,objectKey,digest,new Date().toISOString()).run();
+   await commitIdentityEvidence(db,reference,caseId,objectKey,digest);
    return reference;
   }},
  });
@@ -69,12 +71,18 @@ export async function runApplicantIdentity(runtime:OfficerIdentityRuntime,userId
   const reference='identity_capture_'+crypto.randomUUID(),now=new Date().toISOString();
   const objectKey='officer-identity/captures/'+reference;
   const capture:PrivateIdentityCapture={environment:'production',applicantId:input.caseId,applicantVersion:c.version,ownerUserId:userId,captureReference:reference,consentVersion,idNumber,capturedAt:now,expiresAt:new Date(Date.now()+Number(runtime.VERIFYNOW_IDENTITY_VALIDITY_DAYS)*86400000).toISOString(),consentEvidenceReference:'identity_consent_'+reference};
+  await recordIdentityIntent(db,'capture',reference);
   await runtime.BUCKET!.put(objectKey,JSON.stringify(capture),{httpMetadata:{contentType:'application/json'}});
   try{await db.batch([
    db.prepare('INSERT INTO officer_identity_captures(capture_reference,applicant_id,applicant_version,owner_user_id,object_key,consent_version,captured_at,expires_at) VALUES(?,?,?,?,?,?,?,?)').bind(reference,input.caseId,c.version,userId,objectKey,consentVersion,now,capture.expiresAt),
    db.prepare("INSERT INTO audit_events(id,actor_type,actor_id,event_type,entity_type,entity_id,detail,created_at) VALUES(?,'officer',?,'identity_consent_recorded','officer_application',?,?,?)").bind(crypto.randomUUID(),userId,input.caseId,consentVersion,now),
   ]);row={capture_reference:reference};}
-  catch(error){await runtime.BUCKET!.delete(objectKey);row=await db.prepare('SELECT capture_reference FROM officer_identity_captures WHERE applicant_id=? AND applicant_version=? AND owner_user_id=?').bind(input.caseId,c.version,userId).first<{capture_reference:string}>();if(!row)throw error;}
+  catch(error){
+   // The transaction may have committed. Never delete an uncertain or held object.
+   const persisted=await db.prepare('SELECT capture_reference,object_key FROM officer_identity_captures WHERE applicant_id=? AND applicant_version=? AND owner_user_id=?').bind(input.caseId,c.version,userId).first<{capture_reference:string;object_key:string}>();
+   if(!persisted||persisted.capture_reference!==reference||persisted.object_key!==objectKey)throw error;
+   row=persisted;
+  }
  }
  await startProductionIdentity(db,{userId,email:'',operations:false},{applicantId:input.caseId,applicantVersion:c.version,captureReference:row.capture_reference,consentVersion},provider);
  return identityNotification(runtime,userId,input.caseId);

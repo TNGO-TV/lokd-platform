@@ -10,10 +10,10 @@ export const dynamic='force-dynamic';
 const headers={'cache-control':'private, no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
 const runtime=env as unknown as ClientNotificationRuntime&{LOKD_OPERATIONS_ACCESS_JSON?:string;LOKD_OWNER_ACCESS_JSON?:string};
-const actor=(request:Request)=>quoteActor(request,runtime);
+const actor=(request:Request)=>quoteActor(request,env);
 const fail=(e:unknown)=>e instanceof SignupError||e instanceof RequestBodyError?reply({error:e.message},e.status):reply({error:'The quote action could not be completed. Refresh before retrying.'},409);
 export async function GET(request:Request){try{
- const a=actor(request);if(!env.DB||!env.BUCKET)throw new SignupError('Quote storage unavailable.',503);
+ const a=await actor(request);if(!env.DB||!env.BUCKET)throw new SignupError('Quote storage unavailable.',503);
  const receipt=new URL(request.url).searchParams.get('receipt');
  if(receipt){const copy=await quoteAcceptanceCopy(env.DB,env.BUCKET,a,receipt);return new Response(quoteAcceptanceDocument(copy,a.operations),{headers:{...headers,'content-type':'text/html; charset=utf-8','content-disposition':'inline','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});}
  const id=new URL(request.url).searchParams.get('file');
@@ -21,7 +21,7 @@ export async function GET(request:Request){try{
  return reply(await readQuotes(env.DB,a,new URL(request.url).searchParams.get('quote')??undefined));
  }catch(e){return fail(e);}}
 export async function POST(request:Request){try{
- requireClientJson(request);const a=actor(request);if(!env.DB||!env.BUCKET)throw new SignupError('Quote storage unavailable.',503);
+ requireClientJson(request);const a=await actor(request);if(!env.DB||!env.BUCKET)throw new SignupError('Quote storage unavailable.',503);
  // Large uploads are accepted only from Operations, never anonymous or client requests.
  const raw=await readRequestText(request,a.operations?6_800_000:5000);let b;try{b=JSON.parse(raw);}catch{throw new SignupError('Invalid request.');}
  if(!b||typeof b!=='object'||Array.isArray(b))throw new SignupError('Invalid request.');

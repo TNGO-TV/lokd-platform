@@ -82,7 +82,7 @@ export async function submitTrainingBooking(request: Request, suppliedDb?: D1Dat
 export async function POST(request: Request) { return submitTrainingBooking(request); }
 export async function GET(request: Request) {
   try {
-    officerApiActor(request, true);
+    await officerApiActor(request, true);
     const raw = new URL(request.url).searchParams.get("offset") ?? "0";
     if (!/^\d{1,7}$/.test(raw) || Number(raw) > 1_000_000) throw new TrainingError("Choose a valid training booking page.");
     return response(await readTrainingBookings(database(), Number(raw)));
@@ -90,7 +90,7 @@ export async function GET(request: Request) {
 }
 export async function PATCH(request: Request) {
   try {
-    requireOfficerJson(request); officerApiActor(request, true);
+    requireOfficerJson(request); await officerApiActor(request, true);
     const input = await body(request), id = text(input.id, "Training reference", 40, 40);
     if (input.action !== "retry_emails" || !id.startsWith("TRN-") || !uuid.test(id.slice(4))) throw new TrainingError("Choose a valid training notification request.");
     const db = database();

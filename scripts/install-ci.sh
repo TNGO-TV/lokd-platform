@@ -66,16 +66,16 @@ done
 lockfile_sha256="$(sha256sum "${SITES_PROJECT_ROOT}/package-lock.json" | awk '{print $1}')"
 use_seeded_cache=0
 seed_cache="${SITES_NPM_CACHE_SEED:-}"
-if [[ -n "${seed_cache}" && -d "${seed_cache}" ]]; then
-  seed_lockfile_sha256="$(cat "${seed_cache}/.sites-lockfile-sha256" || true)"
-  if [[ "${seed_lockfile_sha256}" == "${lockfile_sha256}" ]]; then
-    echo "[sites] restoring image-seeded npm cache"
-    cp -a "${seed_cache}/." "${expected_cache}/"
-    use_seeded_cache=1
-    echo "[sites] image cache seed matched; registry fallback remains available"
-  else
-    echo "[sites] image cache seed does not match this lockfile; using the network path"
-  fi
+if [[ -n "${seed_cache}" ]]; then
+  node "${script_dir}/verify-install-seed.mjs" "${seed_cache}"
+  # Never merge a reviewed seed into an existing cache. Verify the copy too.
+  expected_cache="$(mktemp -d "${runtime_root}/approved-cache.XXXXXXXX")"
+  trap 'rm -rf -- "${expected_cache:?}"' EXIT
+  cp -a "${seed_cache}/." "${expected_cache}/"
+  node "${script_dir}/verify-install-seed.mjs" "${expected_cache}"
+  export npm_config_cache="${expected_cache}"
+  export npm_config_offline=true
+  use_seeded_cache=1
 fi
 
 locked_vinext_output="$({ node --input-type=module - "${SITES_PROJECT_ROOT}/package-lock.json" <<'NODE'
@@ -160,7 +160,7 @@ export NPM_CONFIG_FETCH_RETRIES=0
 export NPM_CONFIG_FETCH_TIMEOUT=30000
 npm_ci_args=(ci --cache "${expected_cache}")
 if [[ "${use_seeded_cache}" == "1" ]]; then
-  npm_ci_args+=(--prefer-offline)
+  npm_ci_args+=(--offline)
 fi
 timeout \
   --signal=TERM \

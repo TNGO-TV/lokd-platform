@@ -6,7 +6,7 @@
   "changes": [
     "Local package identity and ESLint10 peer contract.",
     "compat.cjs applies official @eslint/compat2.1.1 fixupPluginRules runtime API adapter.",
-    "Use patched upstream minimatch11.0.3 and adapt five rule imports from the legacy callable export to the named minimatch export; rule conditions and options unchanged."
+    "Use patched upstream minimatch 11.0.10 and adapt five rule imports from the legacy callable export to the named minimatch export; rule conditions and options unchanged."
   ],
-  "status": "Effective-rule, invalid-fixture and minimatch consumer compatibility validated by repository checks."
+  "status": "Candidate pending effective-rule, invalid-fixture and minimatch compatibility checks."
 }

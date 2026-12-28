@@ -20,7 +20,7 @@ concurrency:
 jobs:
   deploy:
     name: migrate, deploy validated build
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.path == '.github/workflows/security.yml'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -35,6 +35,17 @@ jobs:
         with:
           node-version: '22.22.1'
           package-manager-cache: false
+      - name: Check reviewed source and recovery before install
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RECEIPT: ${{ vars.LOKD_RECOVERY_RECEIPT }}
+          APPROVAL: ${{ vars.LOKD_RELEASE_APPROVAL }}
+          VALIDATION_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          unset GH_TOKEN
+          node scripts/release-approval.mjs install "$current"
       - name: Match the security gate's npm toolchain
         run: npm install --global npm@11.17.0
       - name: Install locked dependencies (for wrangler only)
@@ -48,10 +59,32 @@ jobs:
           path: .
       - name: Verify the candidate receipt before touching production
         run: node scripts/release-candidate.mjs verify
+      - name: Check reviewed source and recovery before migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RECEIPT: ${{ vars.LOKD_RECOVERY_RECEIPT }}
+          APPROVAL: ${{ vars.LOKD_RELEASE_APPROVAL }}
+          VALIDATION_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          unset GH_TOKEN
+          node scripts/release-approval.mjs migration "$current"
       - name: Apply D1 migrations
         run: ./node_modules/.bin/wrangler d1 migrations apply lokd-security --remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Check reviewed source and recovery before publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RECEIPT: ${{ vars.LOKD_RECOVERY_RECEIPT }}
+          APPROVAL: ${{ vars.LOKD_RELEASE_APPROVAL }}
+          VALIDATION_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          unset GH_TOKEN
+          node scripts/release-approval.mjs publish "$current"
       - name: Deploy the validated build
         run: bash scripts/deploy-native-cf.sh --deploy-candidate
         env:

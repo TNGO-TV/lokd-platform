@@ -1,3 +1,4 @@
+import {addOperator} from './fixtures/operations-db.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { env } from 'cloudflare:workers';
@@ -78,13 +79,15 @@ test('stale, self and racing request reviews cannot commit an audit or email', a
   } finally { db.sql.close(); }
 });
 
-test('Operations API requires its allowlist and fresh MFA, acknowledges the exact saved review, and surfaces email errors', async () => {
+test('Operations API requires a live grant and fresh MFA, acknowledges the exact saved review, and surfaces email errors', async () => {
   const db = new ClientDatabase(), prior = { DB: env.DB, LOKD_OPERATIONS_ACCESS_JSON: env.LOKD_OPERATIONS_ACCESS_JSON, LOKD_OWNER_ACCESS_JSON: env.LOKD_OWNER_ACCESS_JSON };
   Object.assign(env, { DB: db, LOKD_OPERATIONS_ACCESS_JSON: JSON.stringify([operator.email]), LOKD_OWNER_ACCESS_JSON: JSON.stringify([owner.email]) });
   try {
     const { cover } = await seed(db), input = command(cover.id);
     assert.equal((await GET(opsRequest(undefined, colleague))).status, 403);
     assert.equal((await GET(clientRequest('/api/client-bookings?scope=operations'))).status, 403);
+    assert.equal((await GET(opsRequest())).status,403);
+    addOperator(db.sql,operator.userId,['operations_controller'],1000000,operator.email);
     const queue = await GET(opsRequest()); assert.equal(queue.status, 200); assert.equal((await queue.json()).serviceRequests.length, 2);
     assert.equal((await POST(opsRequest({ action: 'retry_notifications' }))).status, 400);
     assert.equal((await POST(opsRequest(input, operator, false))).status, 403);

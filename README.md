@@ -34,6 +34,12 @@ Requires Node.js >=22.13.0, Linux, curl, flock and GNU timeout.
 - `npm run lint`: banned-copy check and ESLint.
 - `npm test`: build and run the test suite.
 
+## Migration review
+
+The ordered SQL files in `drizzle/` define the database, including manually maintained tables, triggers, views and indexes. The Drizzle journal ends at 0080 and covers only part of that history. Model generation writes proposals to ignored `.sites-runtime/model-proposals/`. The initial output is a model snapshot. Never apply it as an incremental migration.
+
+Run `node scripts/check-additive-schema.mjs` for the manual migration inventory and guard definitions. To review a trusted additive SQL proposal outside the migration directory, append its path to that command. The check replays the SQL history in memory and refuses replacement of existing definitions or changes to existing rows. Table rebuilds require a separate migration and recovery review.
+
 ## Deploy
 
 1. Apply D1 migrations: `wrangler d1 migrations apply lokd-security --remote`.

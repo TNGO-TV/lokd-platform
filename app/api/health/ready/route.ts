@@ -24,6 +24,12 @@ function reply(status: "ready" | "unavailable", code: number, checks?: Readiness
       schemaMigration,
       expectedSchema: requiredSchemaCounts,
       infrastructureReady: status === "ready",
+      // The anonymous infrastructure probe cannot establish user capabilities.
+      identityConfigured: false,
+      authenticatedAccess: "unavailable",
+      sessionStatus: "not_assessed",
+      secondFactorStatus: "not_assessed",
+      financeReadiness: "not_assessed",
       providerConnectivity: "not_assessed",
       operationalAcceptance: "not_assessed",
       checks: checks ?? null,

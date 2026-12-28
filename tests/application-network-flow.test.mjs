@@ -1,3 +1,4 @@
+import {addOperator} from './fixtures/operations-db.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -101,6 +102,7 @@ test('intake and its audit record roll back together on a failed write',async()=
 test('production intake appears in the operations queue with confirmation delivery state and no seeded officers',async()=>{
  const database=migratedDatabase();env.DB=new D1Adapter(database);
  env.LOKD_OWNER_ACCESS_JSON=JSON.stringify(['owner@lokd.example']);
+ addOperator(database,'user_fixture',['operations_owner'],1000000,'owner@lokd.example');
  const applications=await import('../app/api/applications/route.ts');
  const officersBefore=database.prepare('SELECT count(*) AS n FROM officers').get().n;
  try{
@@ -122,6 +124,7 @@ test('production intake appears in the operations queue with confirmation delive
 });
 test('application queue and review require an assigned operations account and current version',async()=>{
  const database=migratedDatabase();env.DB=new D1Adapter(database);env.LOKD_OWNER_ACCESS_JSON=JSON.stringify(['owner@lokd.example']);
+ addOperator(database,'user_fixture',['operations_owner'],1000000,'owner@lokd.example');
  const applications=await import('../app/api/applications/route.ts');
  try{
   const submitted=await applications.POST(intake('review@example.test'));const {reference}=await submitted.json();
