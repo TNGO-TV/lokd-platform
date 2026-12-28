@@ -29,7 +29,9 @@ export async function exerciseDelegation(db){
   await run("UPDATE q_grants SET revoked=1 WHERE subject='r1'");
   for(const action of ['list','count','export','detail'])await expect(action,null,{id:'d',after:'c'});
   await expect('count',1,{subject:'r2',org:'B'});
-  await run("UPDATE q_accounts SET active=0 WHERE subject='r2'");
+  await run("UPDATE q_accounts SET role='other' WHERE subject='r2'");
+  await expect('count',null,{subject:'r2',org:'B'});
+  await run("UPDATE q_accounts SET role='reviewer',active=0 WHERE subject='r2'");
   await expect('count',null,{subject:'r2',org:'B'});
   return 'verified';
 }
@@ -63,6 +65,9 @@ export async function exerciseRetention(db){
   check(await attempt()==='refused' && calls===0 && (await row()).body==='synthetic','held');
   await run("UPDATE q_private SET held=0 WHERE org='A'");
   check(await attempt()==='failed' && (await row()).state==='failed' && stored.has(key),'failure visible');
+  await run("UPDATE q_private SET held=1 WHERE org='A'");
+  check(await attempt()==='refused' && calls===1 && stored.has(key),'hold blocks retry');
+  await run("UPDATE q_private SET held=0 WHERE org='A'");
   check(await attempt()==='disposed' && (await row()).body===null && !stored.has(key),'retry');
   // Reload the pre-disposition row and object in isolation. The journal survives.
   await run("DELETE FROM q_private WHERE org='A'");

@@ -66,3 +66,18 @@ with tempfile.TemporaryDirectory() as temp, patch.object(urllib.request, 'build_
     assert receipt['full_production_recovery_complete'] is False
     assert receipt['archive_sha256'] == hashlib.sha256((out/'LOKD-Production-Capture.tar.gpg').read_bytes()).hexdigest()
     assert receipt['tables']==256 and receipt['rows']==256 and receipt['database_object_references']==1
+
+    # Independently reopen the published archive. Apply the later, out-of-band
+    # disposition to the actual restored SQLite bytes and captured object.
+    import subprocess, tarfile
+    home = root/'check'
+    home.mkdir(mode=0o700)
+    plain = subprocess.run(['gpg','--homedir',str(home),'--batch','--no-symkey-cache',
+        '--pinentry-mode','loopback','--passphrase-file',str(root/'key'),
+        '--decrypt',str(out/'LOKD-Production-Capture.tar.gpg')],check=True,capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(plain)) as archive:
+        (root/'restored.sqlite').write_bytes(archive.extractfile('./restored.sqlite').read())
+        body = archive.extractfile('./objects/00000000.bin').read()
+    subprocess.run(['node',str(Path('tests/fixtures/replay-disposition.mjs').resolve())],
+                   cwd=root,check=True,input=body)
+    print('Verified disposition replay on independently decrypted SQLite and object bytes')
